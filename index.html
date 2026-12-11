@@ -166,7 +166,14 @@ body.guest-view nav.tabs button[data-tab="coreArea"].active{
   }
 }
 
-</style></head>
+</style>
+<style id="temporarily-hide-dashboard-stock-cards">
+/* Temporarily hide these dashboard summary cards without changing their data or calculations. */
+.statcard:has(#openingBalance),
+.statcard:has(#totalDispatch),
+.statcard:has(#balance) { display:none !important; }
+</style>
+</head>
 <body>
 <header class="top"><img class="brand-logo" src="logo.svg" alt="RPPF Production Tracker — Production Output. Dispatch. Balance management"></header>
 <main class="wrap">
