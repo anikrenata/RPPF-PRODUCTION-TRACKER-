@@ -294,7 +294,7 @@ $('importBtn').onclick=async()=>{
   for(let i=0;i<Math.min(rows.length,15);i++){
    const h=(rows[i]||[]).map(norm),find=names=>h.findIndex(x=>names.includes(x));
    const code=find(['productcode','itemcode','code','pcode','productid']),name=find(['productname','itemname','product','item']),qty=find(['quantity','qty','outputquantity','productionquantity']);
-   if(code>=0&&name>=0&&qty>=0){headerRow=i;cols={date:find(['productiondate','dateofproduction','date']),code,name,batch:find(['batchno','batchnumber','batch']),qty,remarks:find(['remarks','remark','note','status','releasestatus','batchstatus'])};if(cols.date<0)throw Error('Production Date column was not found in the header.');break;}
+   if(code>=0&&name>=0&&qty>=0){headerRow=i;cols={date:find(['productiondate','dateofproduction','date']),code,name,batch:find(['batchno','batchnumber','batch']),qty,category:find(['note','category','productcategory','businesscategory']),remarks:find(['status','remarks','remark','releasestatus','batchstatus'])};if(cols.date<0)throw Error('Production Date column was not found in the header.');break;}
   }
   const parseImportDate=v=>{
    if(v instanceof Date&&!isNaN(v))return String(v.getFullYear()).padStart(4,'0')+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0');
@@ -306,11 +306,11 @@ $('importBtn').onclick=async()=>{
   for(let idx=headerRow+1;idx<rows.length;idx++){
    const r=rows[idx]||[],rawDate=cols.date>=0?r[cols.date]:r[0];
    if(clean(rawDate)){const parsed=parseImportDate(rawDate);if(parsed)currentDate=parsed;else if(clean(r[cols.code]))throw Error('Invalid Production Date at Excel row '+(idx+1)+'.');}
-   const code=clean(r[cols.code]),name=clean(r[cols.name]),batch=cols.batch>=0?clean(r[cols.batch]):'',rawQty=clean(r[cols.qty]).replace(/,/g,''),qty=rawQty===''?NaN:Number(rawQty),remarks=cols.remarks>=0?clean(r[cols.remarks]):'';
+   const code=clean(r[cols.code]),name=clean(r[cols.name]),batch=cols.batch>=0?clean(r[cols.batch]):'',rawQty=clean(r[cols.qty]).replace(/,/g,''),qty=rawQty===''?NaN:Number(rawQty),category=cols.category>=0?clean(r[cols.category]):'',remarks=cols.remarks>=0?clean(r[cols.remarks]):'';
    if(!name&&!rawQty){skippedBlank++;continue;}if(!code&&!name){skippedBlank++;continue;}seen++;
    if(!code||!name||!batch||rawQty===''||!Number.isFinite(qty)||qty===0)throw Error('Incomplete or invalid data at Excel row '+(idx+1)+'. Product Code, Product Name, Batch No., and non-zero Quantity are required. Negative quantity is allowed for adjustment.');
    if(!currentDate)throw Error('Production Date is missing for Excel row '+(idx+1)+'. Enter a date for the first row of each date group.');
-   valid.push({date:currentDate,code,name,batch,qty,remarks,row:idx+1});
+   valid.push({date:currentDate,code,name,batch,qty,category,remarks,row:idx+1});
   }
   if(!valid.length)throw Error('No valid data rows found. Check the headers and required columns.');
   const productByCode=new Map(products.map(p=>[clean(p.product_code),p]));
@@ -344,10 +344,13 @@ $('importBtn').onclick=async()=>{
    'New quantity total: '+newQty.toLocaleString('en-US'),
    'Full Excel quantity total (including adjustments): '+totalQty.toLocaleString('en-US'),
    'Negative adjustment rows: '+neg,
+   'Products marked Domestic (will be categorized as Local Product): '+[...new Set(valid.filter(r=>r.category.toLowerCase()==='domestic').map(r=>r.code))].length,
    '',
    'Continue with import?'
   ].join('\n');
   if(!confirm(preview)) {msg('importMsg','Import cancelled. No records were changed.');return;}
+  const domesticProductIds=[...new Set(valid.filter(r=>r.category.toLowerCase()==='domestic').map(r=>productByCode.get(r.code)?.id).filter(Boolean))];
+  if(domesticProductIds.length){const {error:categoryErr}=await db.from('products').update({product_category:'Local Product'}).in('id',domesticProductIds);if(categoryErr)throw categoryErr;products=products.map(p=>domesticProductIds.includes(p.id)?{...p,product_category:'Local Product'}:p);}
   if(!importId){
    const {data:created,error}=await db.from('production_imports').insert({file_name:f.name,file_hash:hash,total_rows:valid.length,successful_rows:0,failed_rows:0,status:'processing',notes:'SHA-256 protected Excel import'}).select('id').single();
    if(error)throw error;importId=created.id;
