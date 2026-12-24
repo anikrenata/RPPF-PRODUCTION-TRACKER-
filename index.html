@@ -296,6 +296,8 @@ $('importBtn').onclick=async()=>{
    const code=find(['productcode','itemcode','code','pcode','productid']),name=find(['productname','itemname','product','item']),qty=find(['quantity','qty','outputquantity','productionquantity']);
    if(code>=0&&name>=0&&qty>=0){headerRow=i;cols={date:find(['productiondate','dateofproduction','date']),code,name,batch:find(['batchno','batchnumber','batch']),qty,category:find(['note','category','productcategory','businesscategory']),remarks:find(['status','remarks','remark','releasestatus','batchstatus'])};if(cols.date<0)throw Error('Production Date column was not found in the header.');break;}
   }
+  if(headerRow<0)throw Error('Could not identify the Excel header row.');
+  if(cols.remarks<0)throw Error('Excel Status column was not found. Remarks will not be imported from Note/Domestic.');
   const parseImportDate=v=>{
    if(v instanceof Date&&!isNaN(v))return String(v.getFullYear()).padStart(4,'0')+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0');
    if(typeof v==='number'&&Number.isFinite(v)){const d=XLSX.SSF.parse_date_code(v);if(d)return String(d.y).padStart(4,'0')+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0');}
@@ -308,6 +310,7 @@ $('importBtn').onclick=async()=>{
    if(clean(rawDate)){const parsed=parseImportDate(rawDate);if(parsed)currentDate=parsed;else if(clean(r[cols.code]))throw Error('Invalid Production Date at Excel row '+(idx+1)+'.');}
    const code=clean(r[cols.code]),name=clean(r[cols.name]),batch=cols.batch>=0?clean(r[cols.batch]):'',rawQty=clean(r[cols.qty]).replace(/,/g,''),qty=rawQty===''?NaN:Number(rawQty),category=cols.category>=0?clean(r[cols.category]):'',remarks=cols.remarks>=0?clean(r[cols.remarks]):'';
    if(!name&&!rawQty){skippedBlank++;continue;}if(!code&&!name){skippedBlank++;continue;}seen++;
+   if(!remarks)throw Error('Missing Status value at Excel row '+(idx+1)+'. Remarks must come from the Excel Status column.');
    if(!code||!name||!batch||rawQty===''||!Number.isFinite(qty)||qty===0)throw Error('Incomplete or invalid data at Excel row '+(idx+1)+'. Product Code, Product Name, Batch No., and non-zero Quantity are required. Negative quantity is allowed for adjustment.');
    if(!currentDate)throw Error('Production Date is missing for Excel row '+(idx+1)+'. Enter a date for the first row of each date group.');
    valid.push({date:currentDate,code,name,batch,qty,category,remarks,row:idx+1});
