@@ -293,21 +293,21 @@ $('importBtn').onclick=async()=>{
   let headerRow=-1,cols={date:0,code:1,name:2,batch:3,qty:5,remarks:6};
   for(let i=0;i<Math.min(rows.length,15);i++){
    const h=(rows[i]||[]).map(norm),find=names=>h.findIndex(x=>names.includes(x));
-   const code=find(['productcode','itemcode','code']),name=find(['productname','itemname','product','item']),qty=find(['quantity','qty','outputquantity','productionquantity']);
-   if(code>=0&&name>=0&&qty>=0){headerRow=i;cols={date:find(['productiondate','date']),code,name,batch:find(['batchno','batchnumber','batch']),qty,remarks:find(['remarks','remark','note','status','releasestatus','batchstatus'])};if(cols.date<0)throw Error('Production Date column was not found in the header.');break;}
+   const code=find(['productcode','itemcode','code','pcode','productid']),name=find(['productname','itemname','product','item']),qty=find(['quantity','qty','outputquantity','productionquantity']);
+   if(code>=0&&name>=0&&qty>=0){headerRow=i;cols={date:find(['productiondate','dateofproduction','date']),code,name,batch:find(['batchno','batchnumber','batch']),qty,remarks:find(['remarks','remark','note','status','releasestatus','batchstatus'])};if(cols.date<0)throw Error('Production Date column was not found in the header.');break;}
   }
   const parseImportDate=v=>{
    if(v instanceof Date&&!isNaN(v))return String(v.getFullYear()).padStart(4,'0')+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0');
    if(typeof v==='number'&&Number.isFinite(v)){const d=XLSX.SSF.parse_date_code(v);if(d)return String(d.y).padStart(4,'0')+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0');}
    const t=clean(v);if(!t)return '';let m=t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
-   m=t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);if(m)return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');return '';
+   m=t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);if(m)return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');m=t.match(/^(\d{1,2})[- ]([A-Za-z]{3})[- ,](\d{4})(?:\s*\([^)]*\))?$/);if(m){const months={jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'},mo=months[m[2].toLowerCase()];if(mo)return m[3]+'-'+mo+'-'+m[1].padStart(2,'0');}return '';
   };
   let currentDate='',valid=[],seen=0,skippedBlank=0;
   for(let idx=headerRow+1;idx<rows.length;idx++){
    const r=rows[idx]||[],rawDate=cols.date>=0?r[cols.date]:r[0];
    if(clean(rawDate)){const parsed=parseImportDate(rawDate);if(parsed)currentDate=parsed;else if(clean(r[cols.code]))throw Error('Invalid Production Date at Excel row '+(idx+1)+'.');}
    const code=clean(r[cols.code]),name=clean(r[cols.name]),batch=cols.batch>=0?clean(r[cols.batch]):'',rawQty=clean(r[cols.qty]).replace(/,/g,''),qty=rawQty===''?NaN:Number(rawQty),remarks=cols.remarks>=0?clean(r[cols.remarks]):'';
-   if(!code&&!name&&!rawQty){skippedBlank++;continue;}seen++;
+   if(!code&&!name){skippedBlank++;continue;}seen++;
    if(!code||!name||!batch||rawQty===''||!Number.isFinite(qty)||qty===0)throw Error('Incomplete or invalid data at Excel row '+(idx+1)+'. Product Code, Product Name, Batch No., and non-zero Quantity are required. Negative quantity is allowed for adjustment.');
    if(!currentDate)throw Error('Production Date is missing for Excel row '+(idx+1)+'. Enter a date for the first row of each date group.');
    valid.push({date:currentDate,code,name,batch,qty,remarks,row:idx+1});
