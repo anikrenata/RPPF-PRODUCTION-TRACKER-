@@ -279,7 +279,99 @@ $('dispatchRows').innerHTML=dispatches.slice(0,100).map(x=>{const b=batches.find
 $('manualProductOptions').innerHTML=products.map(x=>'<option value="'+escapeHtml(x.product_code+' — '+x.product_name)+'"></option>').join('');$('manualProduct').disabled=products.length===0;$('dispatchProduct').innerHTML='<option value="">Select Product</option>'+products.map(x=>'<option value="'+x.id+'">'+escapeHtml(x.product_code+' — '+x.product_name)+'</option>').join('');function updateDispatchBatchOptions(){const pid=$('dispatchProduct').value;const current=$('dispatchBatch').value;const list=batches.filter(b=>b.product_id===pid);$('dispatchBatch').innerHTML='<option value="">No Batch Selected</option>'+list.map(b=>'<option value="'+escapeHtml(b.id)+'">'+escapeHtml(b.batch_no)+'</option>').join('');if(list.some(b=>b.id===current))$('dispatchBatch').value=current}function updateDispatchAvailability(){const pid=$('dispatchProduct').value;updateDispatchBatchOptions();if(!pid){$('dispatchAvailable').value='0';return}const product=products.find(p=>p.id===pid);if(!product){$('dispatchAvailable').value='0';return}const productCode=product.product_code;const batchProductId=id=>batches.find(b=>b.id===id)?.product_id;const outputMatches=x=>batchProductId(x.batch_id)===pid||x.production_batches?.products?.product_code===productCode;const dispatchMatches=x=>x.product_id===pid||batchProductId(x.batch_id)===pid||x.production_batches?.products?.product_code===productCode;const produced=outputs.filter(outputMatches).reduce((a,x)=>a+Number(x.output_quantity||0),0);const sent=dispatches.filter(dispatchMatches).reduce((a,x)=>a+Number(x.dispatch_quantity||0),0);$('dispatchAvailable').value=num(produced-sent)}$('dispatchProduct').onchange=updateDispatchAvailability;$('dispatchBtn').disabled=products.length===0;updateDispatchAvailability()}
 $('month').onchange=render;$('refreshOutputs').onclick=async()=>{const btn=$('refreshOutputs'),month=$('outputMonthFilter').value,date=$('outputDateFilter').value;btn.disabled=true;btn.textContent='Refreshing...';try{await loadAll();$('outputMonthFilter').value=month;const dates=[...new Set(outputs.map(x=>x.output_date).filter(d=>d&&(!month||d.startsWith(month))))].sort((a,b)=>b.localeCompare(a));if(date&&(!month||date.startsWith(month))&&!dates.includes(date))dates.push(date);dates.sort((a,b)=>b.localeCompare(a));$('outputDateFilter').innerHTML='<option value="">All Dates</option>'+dates.map(d=>'<option value="'+escapeHtml(d)+'">'+escapeHtml(d)+'</option>').join('');$('outputDateFilter').value=dates.includes(date)?date:'';renderOutputDateViews();if($('dashboardMsg').textContent)alert('Refresh failed: '+$('dashboardMsg').textContent)}finally{btn.disabled=false;btn.textContent='Refresh'}};
 async function getOrCreateBatch(code,name,unit,batch){let p=products.find(x=>x.product_code===code);if(!p){const r=await db.from('products').insert({product_code:code,product_name:name,unit:unit||'pcs'}).select().single();if(r.error)throw r.error;p=r.data;products.push(p)}let b=batches.find(x=>x.batch_no===batch&&x.product_id===p.id);if(!b){const r=await db.from('production_batches').insert({batch_no:batch,product_id:p.id}).select().single();if(r.error)throw r.error;b=r.data;batches.push({...b,products:p})}return b}
-$('importBtn').onclick=async()=>{try{const f=$('excelFile').files[0];if(!f)return msg('importMsg','Select an Excel file',true);$('importBtn').disabled=true;msg('importMsg','Reading Excel file...');const buf=await f.arrayBuffer(),wb=XLSX.read(buf,{cellDates:true}),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:true});if(!rows.length)throw Error('The selected Excel sheet is empty.');const norm=v=>String(v??'').toLowerCase().replace(/[^a-z0-9]/g,'');let headerRow=-1,cols={date:0,code:1,name:2,batch:3,qty:5,remarks:6};for(let i=0;i<Math.min(rows.length,15);i++){const h=(rows[i]||[]).map(norm);const find=names=>h.findIndex(x=>names.includes(x));const code=find(['productcode','itemcode','code']),name=find(['productname','itemname','product','item']),qty=find(['quantity','qty','outputquantity','productionquantity']);if(code>=0&&name>=0&&qty>=0){headerRow=i;cols={date:Math.max(0,find(['productiondate','date'])),code,name,batch:find(['batchno','batchnumber','batch']),qty,remarks:find(['remarks','remark','note'])};break}}const parseImportDate=v=>{if(v instanceof Date&&!isNaN(v))return String(v.getFullYear()).padStart(4,'0')+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0');if(typeof v==='number'&&Number.isFinite(v)){const d=XLSX.SSF.parse_date_code(v);if(d)return String(d.y).padStart(4,'0')+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0')}const t=String(v??'').trim();if(!t)return '';let m=t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');m=t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);if(m)return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');return ''};let currentDate='',valid=[],seen=0;for(let idx=headerRow+1;idx<rows.length;idx++){const r=rows[idx]||[],rawDate=r[cols.date];if(String(rawDate??'').trim()){const parsed=parseImportDate(rawDate);if(parsed)currentDate=parsed;else if(String(r[cols.code]??'').trim())throw Error('Invalid Production Date at Excel row '+(idx+1))}const code=String(r[cols.code]??'').trim(),name=String(r[cols.name]??'').trim(),batch=cols.batch>=0?String(r[cols.batch]??'').trim():'',rawQty=String(r[cols.qty]??'').replace(/,/g,'').trim(),qty=Number(rawQty),remarks=cols.remarks>=0?String(r[cols.remarks]??'').trim():'';if(!code&&!name&&!rawQty)continue;seen++;if(!code||!name||!rawQty||!Number.isFinite(qty)||qty<=0)continue;if(!currentDate)throw Error('Production Date is missing for Excel row '+(idx+1)+'. Enter a date in column A for the first row of each date group.');valid.push({date:currentDate,code,name,batch,qty,remarks,row:idx+1})}if(!valid.length){const layout=headerRow>=0?'Detected column headers.':'Using fixed columns A=Date, B=Code, C=Name, D=Batch, F=Quantity, G=Remarks.';throw Error('No valid data rows found. '+layout+' Check that Product Code, Product Name and Quantity are filled, and Quantity is greater than 0. Rows checked: '+seen+'.')}msg('importMsg','Importing '+valid.length+' rows...');const imp=await db.from('production_imports').insert({file_name:f.name,total_rows:valid.length,status:'processing'}).select().single();if(imp.error)throw imp.error;let done=0;for(const r of valid){const product=products.find(x=>x.product_code===r.code),unit=product?.unit||'pcs';const b=await getOrCreateBatch(r.code,r.name,unit,r.batch);const x=await db.from('production_outputs').insert({batch_id:b.id,output_date:r.date,output_quantity:r.qty,import_id:imp.data.id,source_row:r.row,remarks:r.remarks||null});if(x.error)throw x.error;done++}await db.from('production_imports').update({successful_rows:done,status:'completed'}).eq('id',imp.data.id);msg('importMsg',done+' rows imported successfully.');$('excelFile').value='';await loadAll()}catch(e){console.error(e);msg('importMsg',e.message||'Import failed',true)}finally{$('importBtn').disabled=false}};
+$('importBtn').onclick=async()=>{
+ const btn=$('importBtn');
+ let importId=null;
+ try{
+  if(!isAdmin)throw Error('Admin access is required to import Excel records.');
+  const f=$('excelFile').files[0];if(!f)return msg('importMsg','Select an Excel file',true);
+  btn.disabled=true;msg('importMsg','Reading and validating Excel file...');
+  const buf=await f.arrayBuffer(),wb=XLSX.read(buf,{cellDates:true}),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:true});
+  if(!rows.length)throw Error('The selected Excel sheet is empty.');
+  const clean=v=>String(v??'').trim().replace(/^'+|'+$/g,'').trim();
+  const norm=v=>clean(v).toLowerCase().replace(/[^a-z0-9]/g,'');
+  let headerRow=-1,cols={date:0,code:1,name:2,batch:3,qty:5,remarks:6};
+  for(let i=0;i<Math.min(rows.length,15);i++){
+   const h=(rows[i]||[]).map(norm),find=names=>h.findIndex(x=>names.includes(x));
+   const code=find(['productcode','itemcode','code']),name=find(['productname','itemname','product','item']),qty=find(['quantity','qty','outputquantity','productionquantity']);
+   if(code>=0&&name>=0&&qty>=0){headerRow=i;cols={date:find(['productiondate','date']),code,name,batch:find(['batchno','batchnumber','batch']),qty,remarks:find(['remarks','remark','note','status','releasestatus','batchstatus'])};if(cols.date<0)throw Error('Production Date column was not found in the header.');break;}
+  }
+  const parseImportDate=v=>{
+   if(v instanceof Date&&!isNaN(v))return String(v.getFullYear()).padStart(4,'0')+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0');
+   if(typeof v==='number'&&Number.isFinite(v)){const d=XLSX.SSF.parse_date_code(v);if(d)return String(d.y).padStart(4,'0')+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0');}
+   const t=clean(v);if(!t)return '';let m=t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+   m=t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);if(m)return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');return '';
+  };
+  let currentDate='',valid=[],seen=0,skippedBlank=0;
+  for(let idx=headerRow+1;idx<rows.length;idx++){
+   const r=rows[idx]||[],rawDate=cols.date>=0?r[cols.date]:r[0];
+   if(clean(rawDate)){const parsed=parseImportDate(rawDate);if(parsed)currentDate=parsed;else if(clean(r[cols.code]))throw Error('Invalid Production Date at Excel row '+(idx+1)+'.');}
+   const code=clean(r[cols.code]),name=clean(r[cols.name]),batch=cols.batch>=0?clean(r[cols.batch]):'',rawQty=clean(r[cols.qty]).replace(/,/g,''),qty=rawQty===''?NaN:Number(rawQty),remarks=cols.remarks>=0?clean(r[cols.remarks]):'';
+   if(!code&&!name&&!rawQty){skippedBlank++;continue;}seen++;
+   if(!code||!name||!batch||rawQty===''||!Number.isFinite(qty)||qty===0)throw Error('Incomplete or invalid data at Excel row '+(idx+1)+'. Product Code, Product Name, Batch No., and non-zero Quantity are required. Negative quantity is allowed for adjustment.');
+   if(!currentDate)throw Error('Production Date is missing for Excel row '+(idx+1)+'. Enter a date for the first row of each date group.');
+   valid.push({date:currentDate,code,name,batch,qty,remarks,row:idx+1});
+  }
+  if(!valid.length)throw Error('No valid data rows found. Check the headers and required columns.');
+  const productByCode=new Map(products.map(p=>[clean(p.product_code),p]));
+  const missing=[...new Set(valid.filter(r=>!productByCode.has(r.code)).map(r=>r.code))];
+  if(missing.length)throw Error('These Product Codes are not available in Product Master: '+missing.join(', ')+'. Add or correct the products before importing.');
+  const nameMismatch=valid.filter(r=>{const p=productByCode.get(r.code);return p&&clean(p.product_name).toLowerCase()!==r.name.toLowerCase();});
+  if(nameMismatch.length){const first=nameMismatch[0],p=productByCode.get(first.code);throw Error('Product Code / Name mismatch at Excel row '+first.row+': code '+first.code+' belongs to '+p.product_name+', not '+first.name+'.');}
+  const digest=await crypto.subtle.digest('SHA-256',buf),hash=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const {data:prior,error:priorErr}=await db.from('production_imports').select('id,status,total_rows,successful_rows').eq('file_hash',hash).maybeSingle();
+  if(priorErr)throw priorErr;
+  if(prior?.status==='completed')throw Error('This exact Excel file has already been imported successfully. Duplicate import blocked.');
+  importId=prior?.id||null;
+  const rowKey=r=>JSON.stringify([r.code,r.batch,r.date,Number(r.qty),r.remarks||'']);
+  const existingCounts=new Map();
+  for(const x of outputs){const b=x.production_batches||{},p=b.products||{};const k=rowKey({code:clean(p.product_code),batch:clean(b.batch_no),date:x.output_date,qty:Number(x.output_quantity),remarks:clean(x.remarks)});existingCounts.set(k,(existingCounts.get(k)||0)+1);}
+  const remainingExisting=new Map(existingCounts),planned=[];
+  for(const r of valid){const k=rowKey(r),n=remainingExisting.get(k)||0;if(n>0)remainingExisting.set(k,n-1);else planned.push(r);}
+  let resumeRows=new Set();
+  if(importId){const {data:doneRows,error}=await db.from('production_outputs').select('source_row').eq('import_id',importId);if(error)throw error;resumeRows=new Set((doneRows||[]).map(x=>Number(x.source_row)));}
+  const toInsert=planned.filter(r=>!resumeRows.has(r.row));
+  const totalQty=valid.reduce((a,r)=>a+r.qty,0),newQty=toInsert.reduce((a,r)=>a+r.qty,0),neg=valid.filter(r=>r.qty<0).length,existingSkipped=valid.length-planned.length;
+  const months=[...new Set(valid.map(r=>r.date.slice(0,7)))].sort();
+  const preview=[
+   'EXCEL IMPORT PREVIEW',
+   'File: '+f.name,
+   'Date range: '+valid.map(r=>r.date).sort()[0]+' to '+valid.map(r=>r.date).sort().slice(-1)[0],
+   'Months: '+months.join(', '),
+   'Valid rows: '+valid.length,
+   'Rows already present (skipped): '+existingSkipped,
+   'Rows to import now: '+toInsert.length,
+   'New quantity total: '+newQty.toLocaleString('en-US'),
+   'Full Excel quantity total (including adjustments): '+totalQty.toLocaleString('en-US'),
+   'Negative adjustment rows: '+neg,
+   '',
+   'Continue with import?'
+  ].join('\n');
+  if(!confirm(preview)) {msg('importMsg','Import cancelled. No records were changed.');return;}
+  if(!importId){
+   const {data:created,error}=await db.from('production_imports').insert({file_name:f.name,file_hash:hash,total_rows:valid.length,successful_rows:0,failed_rows:0,status:'processing',notes:'SHA-256 protected Excel import'}).select('id').single();
+   if(error)throw error;importId=created.id;
+  }else{
+   const {error}=await db.from('production_imports').update({status:'processing',notes:'Resuming interrupted import'}).eq('id',importId);if(error)throw error;
+  }
+  let inserted=resumeRows.size,skipped=existingSkipped;
+  for(const r of toInsert){
+   const p=productByCode.get(r.code);
+   let b=batches.find(x=>clean(x.batch_no)===r.batch&&x.product_id===p.id);
+   if(!b){const {data:newBatch,error:batchErr}=await db.from('production_batches').insert({batch_no:r.batch,product_id:p.id}).select('id,batch_no,product_id').single();if(batchErr)throw batchErr;b=newBatch;batches.push({...newBatch,products:p});}
+   const {error:outErr}=await db.from('production_outputs').insert({batch_id:b.id,output_date:r.date,output_quantity:r.qty,import_id:importId,source_row:r.row,remarks:r.remarks||null});
+   if(outErr)throw outErr;inserted++;
+  }
+  const {error:finishErr}=await db.from('production_imports').update({successful_rows:inserted,failed_rows:0,status:'completed',notes:'Imported with SHA-256 duplicate protection. Existing exact rows skipped: '+existingSkipped}).eq('id',importId);
+  if(finishErr)throw finishErr;
+  msg('importMsg','Import completed. '+toInsert.length+' new rows added; '+existingSkipped+' existing exact rows skipped. Net quantity added: '+newQty.toLocaleString('en-US')+'.');
+  $('excelFile').value='';await loadAll();
+ }catch(e){
+  console.error(e);
+  if(importId){try{await db.from('production_imports').update({status:'failed',notes:String(e.message||e).slice(0,1000)}).eq('id',importId);}catch(updateError){console.warn('Could not update import status:',updateError);}}
+  msg('importMsg',e.message||'Import failed',true);
+ }finally{btn.disabled=false;}
+};
 window.editOutput=async(id)=>{const x=outputs.find(r=>r.id===id);if(!x)return alert('Output record not found');const currentBatch=x.production_batches?.batch_no||'';const date=prompt('Production Date (YYYY-MM-DD):',x.output_date||'');if(date===null)return;const qtyText=prompt('Output Quantity:',String(x.output_quantity??''));if(qtyText===null)return;const batchNo=prompt('Batch Number:',String(currentBatch));if(batchNo===null)return;const remarks=prompt('Remarks:',x.remarks||'');if(remarks===null)return;const qty=Number(qtyText),cleanBatch=batchNo.trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(qty)||qty<=0||!cleanBatch)return alert('Enter a valid date, quantity, and batch number');if(cleanBatch!==String(currentBatch)){const batchUpdate=await db.from('production_batches').update({batch_no:cleanBatch}).eq('id',x.batch_id);if(batchUpdate.error)return alert('Could not update batch number: '+batchUpdate.error.message)}const {error}=await db.from('production_outputs').update({output_date:date,output_quantity:qty,remarks:remarks.trim()||null}).eq('id',id);if(error)return alert('Could not update output record: '+error.message);await loadAll();alert('Output record updated successfully')};
 window.deleteOutput=async(id)=>{const x=outputs.find(r=>r.id===id);if(!x)return alert('Output record not found');if(!confirm('Permanently delete this output record?'))return;const {error}=await db.from('production_outputs').delete().eq('id',id);if(error)return alert('Could not delete: '+error.message);await loadAll();alert('Output record deleted')}
 window.editDispatch=async(id)=>{const x=dispatches.find(r=>r.id===id);if(!x)return alert('Dispatch record not found');const date=prompt('Dispatch Date (YYYY-MM-DD):',x.dispatch_date||'');if(date===null)return;const qtyText=prompt('Dispatch Quantity:',String(x.dispatch_quantity??''));if(qtyText===null)return;const currentBatch=batches.find(b=>b.id===x.batch_id)?.batch_no||x.production_batches?.batch_no||'';const batchText=prompt('Batch Number (leave blank for no batch):',currentBatch);if(batchText===null)return;const remarks=prompt('Remarks:',x.remarks||'');if(remarks===null)return;const qty=Number(qtyText);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(qty)||qty<=0)return alert('Enter a valid date and quantity');let batchId=null;const batchNo=batchText.trim();if(batchNo){const product=products.find(p=>p.id===x.product_id)||products.find(p=>p.id===batches.find(b=>b.id===x.batch_id)?.product_id);if(!product)return alert('Product not found for this dispatch');try{const batch=await getOrCreateBatch(product.product_code,product.product_name,product.unit,batchNo);batchId=batch.id}catch(e){return alert('Could not save batch number: '+e.message)}}const {error}=await db.from('production_dispatches').update({batch_id:batchId,dispatch_date:date,dispatch_quantity:qty,remarks:remarks.trim()||null}).eq('id',id);if(error)return alert('Could not update dispatch record: '+error.message);await loadAll();alert('Dispatch record updated successfully')};
