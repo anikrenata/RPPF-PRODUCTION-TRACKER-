@@ -288,7 +288,7 @@ $('importBtn').onclick=async()=>{
   btn.disabled=true;msg('importMsg','Reading and validating Excel file...');
   const buf=await f.arrayBuffer(),wb=XLSX.read(buf,{cellDates:true}),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:true});
   if(!rows.length)throw Error('The selected Excel sheet is empty.');
-  const clean=v=>String(v??'').trim().replace(/^'+|'+$/g,'').trim();
+  const clean=v=>String(v??'').trim();
   const norm=v=>clean(v).toLowerCase().replace(/[^a-z0-9]/g,'');
   let headerRow=-1,cols={date:0,code:1,name:2,batch:3,qty:5,remarks:6};
   for(let i=0;i<Math.min(rows.length,15);i++){
@@ -306,7 +306,12 @@ $('importBtn').onclick=async()=>{
   };
   let currentDate='',valid=[],seen=0,skippedBlank=0;
   for(let idx=headerRow+1;idx<rows.length;idx++){
-   const r=rows[idx]||[],rawDate=cols.date>=0?r[cols.date]:r[0];
+   const r=rows[idx]||[];
+   const populated=r.map(clean).filter(Boolean);
+   if(!populated.length)continue;
+   if(populated.length&&populated.every(v=>/^[-_=]+$/.test(v)))continue;
+   if(r.slice(0,3).some(v=>/^total\b/i.test(clean(v))))continue;
+   const rawDate=cols.date>=0?r[cols.date]:r[0];
    if(clean(rawDate)){const parsed=parseImportDate(rawDate);if(parsed)currentDate=parsed;else if(clean(r[cols.code]))throw Error('Invalid Production Date at Excel row '+(idx+1)+'.');}
    const code=clean(r[cols.code]),name=clean(r[cols.name]),batch=cols.batch>=0?clean(r[cols.batch]):'',rawQty=clean(r[cols.qty]).replace(/,/g,''),qty=rawQty===''?NaN:Number(rawQty),category=cols.category>=0?clean(r[cols.category]):'',remarks=cols.remarks>=0?clean(r[cols.remarks]):'';
    if(!name&&!rawQty){skippedBlank++;continue;}if(!code&&!name){skippedBlank++;continue;}seen++;
