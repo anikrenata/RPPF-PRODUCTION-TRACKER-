@@ -340,7 +340,7 @@ $('importBtn').onclick=async()=>{
    if(clean(rawDate)){const parsed=parseImportDate(rawDate);if(parsed)currentDate=parsed;else if(clean(r[cols.code]))throw Error('Invalid Production Date at Excel row '+(idx+1)+'.');}
    const code=clean(r[cols.code]),name=clean(r[cols.name]),batch=cols.batch>=0?clean(r[cols.batch]):'',rawQty=clean(r[cols.qty]).replace(/,/g,''),qty=rawQty===''?NaN:Number(rawQty),category=cols.category>=0?clean(r[cols.category]):'',remarks=cols.remarks>=0?clean(r[cols.remarks]):'';
    if(!name&&!rawQty){skippedBlank++;continue;}if(!code&&!name){skippedBlank++;continue;}seen++;
-   if(!remarks)throw Error('Missing Status value at Excel row '+(idx+1)+'. Remarks must come from the Excel Status column.');
+   // Status is optional per the import instructions. Preserve blank Excel Status as NULL; never substitute Note/Domestic.
    if(!code||!name||!batch||rawQty===''||!Number.isFinite(qty)||qty===0)throw Error('Incomplete or invalid data at Excel row '+(idx+1)+'. Product Code, Product Name, Batch No., and non-zero Quantity are required. Negative quantity is allowed for adjustment.');
    if(!currentDate)throw Error('Production Date is missing for Excel row '+(idx+1)+'. Enter a date for the first row of each date group.');
    valid.push({date:currentDate,code,name,batch,qty,category,remarks,row:idx+1});
